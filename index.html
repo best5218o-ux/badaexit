@@ -335,8 +335,9 @@ return {dev,st:ST[best.i],d:best.d,ms:best.ms,obs:+best.o.tide/100}}
 function liveWarn(p){const W=LIVE.wrn;if(!W||!W.items||!W.items.length)return null;const it=W.items[0];
 const txt=Object.values(it).filter(v=>typeof v==='string').join('\n');
 const lines=txt.split(/\n|o\s/).map(x=>x.trim()).filter(x=>/풍랑|폭풍해일|태풍|강풍|해일/.test(x));
-const key=[p.a.split(' ')[0].replace(/특별자치도|특별자치시|광역시|특별시|도$/,''),p.seo||''].filter(Boolean);
-const hit=lines.filter(l=>key.some(k=>k&&l.includes(k)));return {lines,hit,tm:it.tmFc||it.tmfc||''}}
+const sd=p.a.split(' ')[0],ZN=[['강원','동해중부'],['경상북','동해남부'],['울산','동해남부'],['부산','남해동부'],['경상남','남해동부'],['전라남','남해서부','서해남부'],['전남','남해서부','서해남부'],['전북','서해남부'],['전라북','서해남부'],['충청남','서해중부'],['인천','서해중부'],['경기','서해중부'],['제주','제주도']];
+const key=(ZN.find(z=>sd.startsWith(z[0]))||[]).slice(1);
+const hit=lines.filter(l=>key.some(k=>l.includes(k)));return {lines,hit,tm:it.tmFc||it.tmfc||''}}
 function liveBox(p){const dv=liveDev(p),w=liveWarn(p);let h='';
 if(dv)h+=`<div class="alert info"><b>실측 보정</b> — ${esc(dv.st.n)} 조위관측소(${dv.d.toFixed(1)}km) ${kstStr(dv.ms)} 실측이 예측보다 <b>${(dv.dev>=0?'+':'')+(dv.dev*100).toFixed(0)}cm</b>. 지금 물높이에 이 편차를 더해 보여 줍니다. (국립해양조사원 조위관측소 최신 관측데이터)</div>`;
 else if(LIVE.tide)h+=`<div class="note">가까운 실시간 조위관측소(60km 이내)의 최근 3시간 실측이 없어 예측값만 보여 줍니다.</div>`;
