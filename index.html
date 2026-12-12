@@ -564,7 +564,7 @@ const pil=new Set(D.pil);
 const byName=[...P.keys()].sort((a,b)=>P[a].n.localeCompare(P[b].n,'ko'));
 function fillPorts(sel,def){byName.forEach(i=>{const o=document.createElement('option');o.value=i;o.textContent=`${P[i].n} (${P[i].a.split(' ').slice(0,2).join(' ')}) · ${P[i].t}형`;sel.appendChild(o)});sel.value=def}
 const DEF=P.findIndex(p=>p.n==='모항항');
-const nowLevel=p=>BX.tideAt(ST[p.st],Date.now())/100; // m, 약최저저조면 기준
+const nowLevel=p=>BX.tideAt(ST[p.st],Date.now())/100+((typeof liveDev==='function'&&LIVE.tide&&liveDev(p))?liveDev(p).dev:0); // m, 약최저저조면 기준 (실측 편차 반영)
 const rowsOf=z0=>BX.chainRows(z0);
 
 // ---------- 저장소 (Supabase: 시민 신고는 키 없이 넣기만, 운영 기능은 운영 키) ----------
@@ -597,7 +597,7 @@ if(w&&w.hit.length)h+=`<div class="alert bad"><b>기상특보</b> ${esc(w.hit.sl
 else if(w)h+=`<div class="note">이 지역에 발효 중인 풍랑·폭풍해일·태풍 특보가 없습니다 (기상청 특보현황 ${esc(String(w.tm))}).</div>`;
 return h}
 async function loadLive(){try{const r=await fetch(`${SB}/rest/v1/capted_live?select=k,updated_at,data&k=in.(tide,wrn)`,{headers:{apikey:SK,Authorization:'Bearer '+SK}});if(!r.ok)return;const a=await r.json();a.forEach(x=>{LIVE[x.k]=x.data;LIVE.at=x.updated_at});
-const h=location.hash.slice(1).split('?')[0];if(h==='tide')tide();if(h==='site')site(new URLSearchParams(location.hash.split('?')[1]||''))}catch(e){}}
+const h=location.hash.slice(1).split('?')[0];if(!lvlTouched)setNowLevel();if(h==='tide')tide();if(h==='design'&&lastD)design();if(h==='site')site(new URLSearchParams(location.hash.split('?')[1]||''))}catch(e){}}
 // ---------- 3D·위성지도 공통 ----------
 const LF=window.L;
 function with3d(cb){if(window.BX3D)cb();else addEventListener('bx3d',cb,{once:true})}
@@ -621,7 +621,7 @@ function spec(p){const t=p.t,s=ST[p.st],rr=rowsOf(p.z0);
 return `<h3 style="margin-top:0">${esc(p.n)} <span class="tag t${t}">${TN[t]}</span>${pil.has(p.n)?' ★ 시범항':''}</h3><table>
 <tr><td>주소</td><td>${esc(p.a)}</td></tr>
 <tr><td>대조차 · 관측소</td><td><b>${p.r.toFixed(2)} m</b> (${esc(s.n)}, ${p.sd}km)</td></tr>
-<tr><td>지금 물높이(예측)</td><td>평균해면 ${(nowLevel(p)-p.z0>=0?'+':'')+(nowLevel(p)-p.z0).toFixed(2)} m · ${kstStr(Date.now())} 기준</td></tr>
+<tr><td>지금 물높이${liveDev(p)?'(실측 보정)':'(예측)'}</td><td>평균해면 ${(nowLevel(p)-p.z0>=0?'+':'')+(nowLevel(p)-p.z0).toFixed(2)} m · ${kstStr(Date.now())} 기준</td></tr>
 <tr><td>2024 방문객</td><td>${fmt(p.v)}명</td></tr>
 <tr><td>관할 해경서</td><td>${esc(p.seo)} — 항·포구 추락익수 ${p.sn}건, 사망·실종 ${p.sdm}명(2021~25)</td></tr>
 <tr><td>⓪ 끝선</td><td>마루 끝 0.3m 황색·흑색 축광 띠 + 발밑등</td></tr>
@@ -661,7 +661,7 @@ ladders:isNew?[{x:18,bot:-1,code:p.t+'01',grid:g},{x:42,bot:-1,code:p.t+'02',gri
 function home3d(){$('s3dWl').textContent=$('lvlTxt').textContent+(mode==='new'?' · 바다의 비상구 적용':' · 지금 안벽');if(h3fail)return;
 with3d(()=>{try{if(!H3)H3=BX3D.create($('s3dHome'));H3.update(homeState())}catch(e){h3fail=true;$('s3dHome').style.display='none';$('svg').style.display='block'}})}
 $('s3dHome').querySelectorAll('.hud button').forEach(b=>b.onclick=()=>{hView=b.dataset.v;$('s3dHome').querySelectorAll('.hud button').forEach(x=>x.classList.toggle('on',x===b));H3&&H3.setView(hView)});
-draw();
+let lvlTouched=false;$('lvl').addEventListener('input',()=>lvlTouched=true);setNowLevel();
 {const vmax=Math.max(...P.map(p=>p.v));const ord=[...P.keys()].sort((a,b)=>P[b].v-P[a].v);
 var LM=null;try{LM=LF.map('lmap',{zoomSnap:.5}).setView([36.0,127.6],7);satLayers(LM);
 ord.forEach(i=>{const p=P[i],r=4+13*Math.sqrt(p.v/vmax),pi=pil.has(p.n);const m=LF.circleMarker([p.la,p.lo],{radius:r,color:pi?'#f59e0b':'#ffffff',weight:pi?3:1.2,fillColor:TC[p.t],fillOpacity:.85}).addTo(LM);
@@ -755,7 +755,7 @@ m.on('dragend',()=>{const q=m.getLatLng();$(n===1?'dLa1':'dLa2').value=q.lat.toF
 mk(la1,lo1,'시작',1);mk(la2,lo2,'끝',2);
 DM.fitBounds(LF.latLngBounds([[la1,lo1],[la2,lo2]]).pad(1.4),{maxZoom:18})}catch(e){$('dMap').innerHTML='<div class="alert bad">지도를 불러오지 못했습니다: '+esc(e.message)+'</div>'}}
 ['dPick1','dPick2'].forEach((id,k)=>$(id).onclick=()=>{pickMode=k+1;$('dPick1').classList.toggle('on',k===0);$('dPick2').classList.toggle('on',k===1);$('dMap').style.cursor='crosshair';$('dMap').scrollIntoView({behavior:'smooth',block:'center'})});
-function design3d(p,d,z0,top,L){const dv=liveDev(p),wl=Math.max(-.6,Math.min(top-.3,nowLevel(p)+(dv?dv.dev:0)));
+function design3d(p,d,z0,top,L){const dv=liveDev(p),wl=Math.max(-.6,Math.min(top-.3,nowLevel(p)));
 $('s3dDWl').textContent=`지금 물높이 약최저저조면 ${wl>=0?'+':''}${wl.toFixed(2)}m${dv?' (실측 보정)':' (예측)'} · 마루 ${top.toFixed(1)}m`;if(d3fail)return;
 with3d(()=>{try{if(!D3)D3=BX3D.create($('s3dDesign'));D3.update({L,top,z0,wl,mode:'new',night:dNight,view:'wide',focusX:L/2,person:null,rows:d.rows,moor:parseRanges($('dMoor').value),ladders:d.ladders.map(l=>({x:l.ch,bot:-1,code:l.code,grid:l.grid}))})}catch(e){d3fail=true;$('s3dDesign').innerHTML='<div class="alert bad">이 기기에서 3D를 표시할 수 없습니다.</div>'}})}
 $('s3dDesign').querySelectorAll('.hud button').forEach(b=>b.onclick=()=>{dNight=b.dataset.n==='1';$('s3dDesign').querySelectorAll('.hud button').forEach(x=>x.classList.toggle('on',x===b));if(lastD)design()});
