@@ -53,7 +53,7 @@ footer{font-size:12px;color:var(--mute);padding:10px 16px 40px;max-width:1180px;
 </head>
 <body>
 <div class="top noprint"><div class="wrap">
-<div class="brand">바다의 <span class="g">비상구</span> <span style="font-weight:400;font-size:13px;opacity:.8">양방향 안벽 운영 시스템 · v3.0</span></div>
+<div class="brand">바다의 <span class="g">비상구</span> <span style="font-weight:400;font-size:13px;opacity:.8">양방향 안벽 운영 시스템 · v3.1</span></div>
 <nav id="nav">
 <a href="#home" data-r="home">한눈에</a>
 <a href="#tide" data-r="tide">지금 물높이</a>
@@ -183,7 +183,7 @@ footer{font-size:12px;color:var(--mute);padding:10px 16px 40px;max-width:1180px;
 <h3>등록 구간</h3><table class="list" id="oSegT"><thead><tr><th>항</th><th>안벽</th><th>길이</th><th>사다리</th><th>등록</th></tr></thead><tbody></tbody></table>
 </section></div></div>
 
-<footer>데이터: 해양경찰청 「연안사고 이력」(공공데이터포털 15088402) · 해양수산부 「어항정보」(3083027) · 한국어촌어항공단 「국가어항별 월별 관광객 및 방문객」(15143628, 2024) · 국립해양조사원 「예측조위 기준항 조화상수」(15145395). 국가지점번호는 UTM-K(EPSG:5179) 가상원점(서 300km·남 700km) 기준 10m 격자로 계산합니다. 지도 윤곽: Highcharts Map Collection. 판 v3.0 · 2026-12-12</footer>
+<footer>데이터: 해양경찰청 「연안사고 이력」(공공데이터포털 15088402) · 해양수산부 「어항정보」(3083027) · 한국어촌어항공단 「국가어항별 월별 관광객 및 방문객」(15143628, 2024) · 국립해양조사원 「예측조위 기준항 조화상수」(15145395) · 국립해양조사원 「조위관측소 최신 관측데이터」(15155508, 15분 수집) · 기상청 「기상특보 조회서비스」(특보현황, 15분 수집). 국가지점번호는 UTM-K(EPSG:5179) 가상원점(서 300km·남 700km) 기준 10m 격자로 계산합니다. 지도 윤곽: Highcharts Map Collection. 판 v3.1 · 2026-12-12</footer>
 
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script>// 바다의 비상구 — 계산 엔진 (조석 예측 · UTM-K · 국가지점번호 · 표준구간 설계)
@@ -316,10 +316,35 @@ const nowLevel=p=>BX.tideAt(ST[p.st],Date.now())/100; // m, 약최저저조면 �
 const rowsOf=z0=>BX.chainRows(z0);
 
 // ---------- 저장소 (Supabase: 시민 신고는 키 없이 넣기만, 운영 기능은 운영 키) ----------
-const SB='https://bbgturlakkmkofnmdqpg.supabase.co',SK='sb_publishable_vXb77iaZSkWVpNDjcdMp6w_unbQcdNG';
+const SB='https://sgaibgzjibwnhaxnavlc.supabase.co',SK='sb_publishable_ErOBNYDiTG9T2W3pmYcV0A_URVRKbPJ';
 const H={apikey:SK,Authorization:'Bearer '+SK,'Content-Type':'application/json'};
 async function sbInsert(table,row){const r=await fetch(`${SB}/rest/v1/${table}`,{method:'POST',headers:Object.assign({Prefer:'return=minimal'},H),body:JSON.stringify(row)});if(!r.ok)throw new Error((await r.json().catch(()=>({}))).message||r.status)}
 async function sbRpc(fn,args){const r=await fetch(`${SB}/rest/v1/rpc/${fn}`,{method:'POST',headers:H,body:JSON.stringify(args)});const j=await r.json().catch(()=>null);if(!r.ok)throw new Error((j&&j.message)||r.status);return j}
+
+// ---------- 실시간 자료 (국립해양조사원 조위관측소 실측 · 기상청 기상특보, 15분마다 서버가 수집) ----------
+let LIVE={tide:null,wrn:null,at:null};
+const DTS=ST.map((s,i)=>i).filter(i=>/^DT_/.test(ST[i].id));
+const hav=(a,b,c,d)=>{const R=6371,r=Math.PI/180,x=Math.sin((c-a)*r/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin((d-b)*r/2)**2;return 2*R*Math.asin(Math.sqrt(x))};
+function parseKT(t){if(t==null)return NaN;t=String(t).replace(/[^0-9]/g,'');if(t.length<12)return NaN;return Date.parse(`${t.slice(0,4)}-${t.slice(4,6)}-${t.slice(6,8)}T${t.slice(8,10)}:${t.slice(10,12)}:00+09:00`)}
+// 항구에서 가장 가까운 실시간 조위관측소의 「실측 − 예측」 편차(m). 60km 넘게 떨어지면 쓰지 않는다
+function liveDev(p){const T=LIVE.tide&&LIVE.tide.st;if(!T)return null;let best=null;
+for(const i of DTS){const o=T[ST[i].id];if(!o||o.tide==null)continue;const ms=parseKT(o.t);if(!isFinite(ms)||Date.now()-ms>3*36e5)continue;
+const d=hav(p.la,p.lo,ST[i].la,ST[i].lo);if(!best||d<best.d)best={d,i,o,ms}}
+if(!best||best.d>60)return null;const pred=BX.tideAt(ST[best.i],best.ms);const dev=(+best.o.tide-pred)/100;
+return {dev,st:ST[best.i],d:best.d,ms:best.ms,obs:+best.o.tide/100}}
+function liveWarn(p){const W=LIVE.wrn;if(!W||!W.items||!W.items.length)return null;const it=W.items[0];
+const txt=Object.values(it).filter(v=>typeof v==='string').join('\n');
+const lines=txt.split(/\n|o\s/).map(x=>x.trim()).filter(x=>/풍랑|폭풍해일|태풍|강풍|해일/.test(x));
+const key=[p.a.split(' ')[0].replace(/특별자치도|특별자치시|광역시|특별시|도$/,''),p.seo||''].filter(Boolean);
+const hit=lines.filter(l=>key.some(k=>k&&l.includes(k)));return {lines,hit,tm:it.tmFc||it.tmfc||''}}
+function liveBox(p){const dv=liveDev(p),w=liveWarn(p);let h='';
+if(dv)h+=`<div class="alert info"><b>실측 보정</b> — ${esc(dv.st.n)} 조위관측소(${dv.d.toFixed(1)}km) ${kstStr(dv.ms)} 실측이 예측보다 <b>${(dv.dev>=0?'+':'')+(dv.dev*100).toFixed(0)}cm</b>. 지금 물높이에 이 편차를 더해 보여 줍니다. (국립해양조사원 조위관측소 최신 관측데이터)</div>`;
+else if(LIVE.tide)h+=`<div class="note">가까운 실시간 조위관측소(60km 이내)의 최근 3시간 실측이 없어 예측값만 보여 줍니다.</div>`;
+if(w&&w.hit.length)h+=`<div class="alert bad"><b>기상특보</b> ${esc(w.hit.slice(0,3).join(' · '))} <span class="note">(기상청 ${esc(String(w.tm))})</span></div>`;
+else if(w)h+=`<div class="note">이 지역에 발효 중인 풍랑·폭풍해일·태풍 특보가 없습니다 (기상청 특보현황 ${esc(String(w.tm))}).</div>`;
+return h}
+async function loadLive(){try{const r=await fetch(`${SB}/rest/v1/capted_live?select=k,updated_at,data&k=in.(tide,wrn)`,{headers:{apikey:SK,Authorization:'Bearer '+SK}});if(!r.ok)return;const a=await r.json();a.forEach(x=>{LIVE[x.k]=x.data;LIVE.at=x.updated_at});
+const h=location.hash.slice(1).split('?')[0];if(h==='tide')tide();if(h==='site')site(new URLSearchParams(location.hash.split('?')[1]||''))}catch(e){}}
 const LS={get(k){try{return localStorage.getItem(k)||''}catch(e){return ''}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
 function opsKey(){return LS.get('bx_ops_key')}
 // ---------- HOME ----------
@@ -391,11 +416,11 @@ s+=`<polyline fill="none" stroke="#13315c" stroke-width="2.5" points="${pts.map(
 ex.forEach(e=>{const m=(e.ms-ms0)/6e4,z=e.z/100-z0;s+=`<circle cx="${X(m)}" cy="${Y(z)}" r="3.5" fill="${e.type==='H'?'#1d4ed8':'#0f766e'}"/><text x="${X(m)}" y="${Y(z)+(e.type==='H'?-7:15)}" font-size="11" text-anchor="middle">${kstStr(e.ms)}</text>`});
 if(day===today()){const m=(Date.now()+KST)%864e5/6e4;s+=`<line x1="${X(m)}" x2="${X(m)}" y1="14" y2="250" stroke="#f59e0b" stroke-width="2"/><text x="${X(m)+3}" y="24" font-size="11" fill="#b45309">지금</text>`}
 $('tSvg').innerHTML=s;
-const nz=BX.tideAt(st,Date.now())/100-z0,usable=lad<=nz-.3;
+const dv=liveDev(p),nz=BX.tideAt(st,Date.now())/100-z0+(dv?dv.dev:0),usable=lad<=nz-.3;
 $('tMsg').className='alert '+(bad?'bad':'good');$('tMsg').innerHTML=bad?`<b>${day} 하루 중 약 ${Math.floor(bad/60)}시간 ${bad%60}분</b> 동안 기존 사다리(하단 평균해면 ${lad}m)가 물에 충분히 잠기지 않습니다(빨간 구간). 바다의 비상구 사다리는 하루 내내 닿습니다.`:`${day}에는 기존 사다리가 하루 내내 물에 닿습니다.`;
-$('tSpec').innerHTML=`<h3 style="margin-top:0">${esc(p.n)} <span class="tag t${p.t}">${TN[p.t]}</span></h3><table>
+$('tSpec').innerHTML=liveBox(p)+`<h3 style="margin-top:0">${esc(p.n)} <span class="tag t${p.t}">${TN[p.t]}</span></h3><table>
 <tr><td>조위관측소</td><td>${esc(st.n)} (${p.sd}km)</td></tr>
-<tr><td>지금 물높이</td><td><b>평균해면 ${(nz>=0?'+':'')+nz.toFixed(2)}m</b> · ${kstStr(Date.now())}</td></tr>
+<tr><td>지금 물높이</td><td><b>평균해면 ${(nz>=0?'+':'')+nz.toFixed(2)}m</b> · ${kstStr(Date.now())}${dv?' · 실측 보정':' · 예측'}</td></tr>
 <tr><td>지금 기존 사다리</td><td>${usable?'물에 닿음':'<b style="color:#dc2626">물에 닿지 않음</b>'}</td></tr>
 ${ex.map(e=>`<tr><td>${e.type==='H'?'만조':'간조'}</td><td>${kstStr(e.ms)} · 평균해면 ${((e.z/100-z0)>=0?'+':'')+(e.z/100-z0).toFixed(2)}m</td></tr>`).join('')}</table>`}
 $('tGo').onclick=tide;$('tPort').onchange=tide;$('tDate').onchange=tide;
@@ -439,12 +464,12 @@ try{await sbRpc('capted_add_segment',{p_key:k,p_port:p.n,p_name:name.slice(0,40)
 // ---------- SITE (QR 착지 화면) ----------
 function site(q){const pi=+q.get('p'),p=P[pi];const box=$('siteBox');
 if(!p){box.innerHTML=`<h2>현장 QR 화면</h2><p class="lead">사다리 옆 위치번호판의 QR을 찍으면 이 화면이 열립니다. 예시:</p><p><a href="#site?p=${DEF}&s=C01&la=${P[DEF].la}&lo=${P[DEF].lo}">${esc(P[DEF].n)} 구간 C01 예시 열기</a></p>`;return}
-const code=(q.get('s')||'').replace(/[^A-Z0-9]/g,'').slice(0,6),la=+q.get('la')||p.la,lo=+q.get('lo')||p.lo,g=BX.gridCode(la,lo),st=ST[p.st],nz=BX.tideAt(st,Date.now())/100-p.z0;
+const code=(q.get('s')||'').replace(/[^A-Z0-9]/g,'').slice(0,6),la=+q.get('la')||p.la,lo=+q.get('lo')||p.lo,g=BX.gridCode(la,lo),st=ST[p.st],dv=liveDev(p),nz=BX.tideAt(st,Date.now())/100-p.z0+(dv?dv.dev:0);
 box.innerHTML=`<div class="note">${esc(p.n)} · ${esc(p.a)}</div><div class="code">구간 ${esc(code)}</div>
 <div style="font-size:22px;font-weight:800;margin-top:6px">국가지점번호 ${esc(g)}</div>
 <div class="callrow"><a href="tel:122" style="background:#1d4ed8">해양 긴급 122</a><a href="tel:119" style="background:#dc2626">119</a></div>
 <div class="alert warnb"><b>사람이 빠졌다면</b> — 지금 바로 122 또는 119에 「${esc(p.n)} 구간 ${esc(code)}, 국가지점번호 ${esc(g)}」라고 알리고, 이 표지 바로 옆 인명구조함의 구명환을 던지세요. 직접 뛰어들지 마세요.</div>
-<div class="alert info">지금 물높이(예측): 평균해면 ${(nz>=0?'+':'')+nz.toFixed(2)}m · ${kstStr(Date.now())}<br>위치: ${la.toFixed(6)}, ${lo.toFixed(6)} · <a href="https://map.kakao.com/link/map/${encodeURIComponent(p.n+' '+code)},${la},${lo}" target="_blank" rel="noopener">지도에서 보기</a></div>
+${liveBox(p)}<div class="alert info">지금 물높이(${dv?'실측 보정':'예측'}): 평균해면 ${(nz>=0?'+':'')+nz.toFixed(2)}m · ${kstStr(Date.now())}<br>위치: ${la.toFixed(6)}, ${lo.toFixed(6)} · <a href="https://map.kakao.com/link/map/${encodeURIComponent(p.n+' '+code)},${la},${lo}" target="_blank" rel="noopener">지도에서 보기</a></div>
 <h3>시설 이상 신고</h3><div class="ctrl"><select id="sType"><option>사다리 파손·변형</option><option>사다리 하단이 물에 닿지 않음</option><option>출구 표지·조명 꺼짐</option><option>손잡이 사슬 끊김·부식</option><option>끝선 띠 훼손</option><option>기타</option></select></div>
 <textarea id="sMemo" rows="2" placeholder="상태를 짧게 적어 주세요 (이름·전화번호는 적지 마세요)"></textarea>
 <div class="ctrl" style="margin-top:8px"><button class="ok" id="sSend">신고 보내기</button><span id="sMsg" class="note"></span></div>
@@ -473,6 +498,7 @@ clearTimeout(opsTimer);opsTimer=setTimeout(()=>{if(location.hash.startsWith('#op
 $('opsKeySave').onclick=()=>{LS.set('bx_ops_key',$('opsKeyIn').value.trim());ops()};
 
 // ---------- ROUTER ----------
+setTimeout(loadLive,0);setInterval(loadLive,15*60e3);
 function route(){const h=location.hash.slice(1)||'home',[r,qs]=h.split('?'),q=new URLSearchParams(qs||'');const name=['home','tide','design','site','inspect','ops'].includes(r)?r:'home';
 document.querySelectorAll('.route').forEach(e=>e.classList.toggle('hide',e.id!=='r-'+name));document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('on',a.dataset.r===name));
 if(q.has('p')){const pi=q.get('p');if(name==='design'){$('dPort').value=pi;dPortDefaults()}if(name==='tide')$('tPort').value=pi}
